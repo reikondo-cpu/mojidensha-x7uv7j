@@ -512,6 +512,9 @@ main{flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch}
 .tool.ready{border-color:var(--gold);box-shadow:0 5px 0 var(--gold);background:var(--gold-bg)}
 .tool .ready-tag{display:inline-block;margin-left:6px;padding:1px 10px;border-radius:999px;background:var(--red);color:var(--on-dark);font:900 .9rem/1.5 var(--font-ui);vertical-align:3px}
 .gacha-top{display:flex;justify-content:center;margin-bottom:18px}
+.gacha-depot{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 16px;margin:0 0 12px;padding:10px 16px;border-radius:14px;background:#2C3E50;color:var(--on-dark);font-weight:900}
+.gacha-depot p{margin:0}
+.depot #depotGacha{margin:4px 0 14px}
 .gachas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;max-width:900px;margin:0 auto}
 @media (max-width:700px){.gachas{grid-template-columns:minmax(0,1fr)}}
 .gacha{display:grid;justify-items:center;gap:10px;padding:16px 16px 20px;text-align:center;background:var(--paper);border:3px solid var(--ink);border-radius:22px;box-shadow:0 5px 0 var(--ink)}
@@ -2076,6 +2079,8 @@ const goldSay = () => st.gcoin >= GOLD_COST ? GOLD_SAY[GOLD_COST][0] : GOLD_SAY[
 const GACHA_SAY = ['コインを ゲット！', 'きんの コインを ゲット！', 'ガチャガチャを まわそう', 'ガチャガチャ、なにが でるかな',
   'カプセルを あけてみよう', 'きんの コインは、きんの スタンプや えほんで もらえるよ',
   `コインを ${GACHA_COST}まい いれてね`, `きんの コインを ${GOLD_COST}まい いれてね`, 'ハンドルを ぐるっと まわしてね'];
+// 第54版：じかんが おわっても（しゃこ）、たまった コインで ガチャガチャ だけは まわせる（じかんは かぞえない）
+const canSpin = () => st.coin >= GACHA_COST || st.gcoin >= GOLD_COST;
 // さいふ：コインを ならべて、ガチャガチャまで あと なんまいかを みせる（fresh：いま もらった コイン 'coin'・'gold'、hideGold：まだ みせない きんの コイン）
 function walletHTML(fresh, hideGold = 0) {
   const n = st.coin, g = st.gcoin - hideGold, slots = Math.max(GACHA_COST, Math.ceil(n / GACHA_COST) * GACHA_COST);
@@ -2130,12 +2135,15 @@ function capsuleSVG(color) {
       <path d="M28 38 Q40 20 60 16" stroke="var(--paper)" stroke-width="7" fill="none" stroke-linecap="round" opacity=".6"/></g></svg>`;
 }
 function openGacha() {
+  // しゃこ（じかんぎれ）から きた ときは、まわせる コインが なくなったら しゃこに もどる
+  if (locked && !canSpin()) { showDepot(); return; }
   go('gacha', 'ガチャガチャ');
   const v = $('#v-gacha');
   const restN = CARDS.filter(c => !st.cards.includes(c.id)).length, restS = SPECIALS.filter(c => !st.sp.includes(c.id)).length;
   const canN = st.coin >= GACHA_COST, canG = st.gcoin >= GOLD_COST;
   const left = (n, what) => n ? `${what}<br>のこり <b>${n}</b>まい` : `<b>ぜんぶ そろったよ！</b><br>でたら カードに ほしが つくよ`;
-  v.innerHTML = `<div class="gacha-top">${walletHTML()}</div>
+  v.innerHTML = `${locked ? `<div class="gacha-depot"><p>じかんが おわったので、ガチャガチャ だけ できるよ</p><button class="btn" type="button" id="gDepot">しゃこに かえる</button></div>` : ''}
+    <div class="gacha-top">${walletHTML()}</div>
     <div class="gachas">
       <div class="gacha"><h2>でんしゃカード ガチャ</h2>${gachaSVG(false)}
         <p>${coinSVG(false)} コイン <b>${GACHA_COST}まい</b>で 1かい</p>
@@ -2149,6 +2157,7 @@ function openGacha() {
   // たりない ときは ×に しないで、あと なにが いるかを いう
   v.querySelector('#gN').addEventListener('click', () => { if (st.coin >= GACHA_COST) spinGacha(false); else speak(coinSay()); });
   v.querySelector('#gG').addEventListener('click', () => { if (st.gcoin >= GOLD_COST) spinGacha(true); else speak(st.gcoin ? goldSay() : GACHA_SAY[5]); });
+  if (locked) v.querySelector('#gDepot').addEventListener('click', () => { hush(); showDepot(); });
   setTimeout(() => { if (view === 'gacha' && $('#overlay').hidden) speak(canN || canG ? GACHA_SAY[2] : coinSay()); }, 300);
 }
 // コインを いれる（ゆびで はこぶ。タップでも はいる）→ ハンドルを ぐるっと まわす（ゆびで まわす。タップで 1/4 ずつ）
@@ -2835,7 +2844,9 @@ function voicePlay(text, onStart, rate = 0.85) {
   return new Promise(done => {
     if (!text) { done(false); return; }
     // ていしゃ・しゃこの あいだは うしろの がめんの こえを ださない
-    if ((locked || !$('#rest').hidden) && !/ていしゃ|しゅっぱつ しんこう|しゃこ/.test(text)) { done(false); return; }
+    //   第54版：しゃこから ガチャガチャに きて いる ときは ガチャの こえを だす
+    const depotGacha = locked && view === 'gacha' && $('#depot').hidden;
+    if (((locked && !depotGacha) || !$('#rest').hidden) && !/ていしゃ|しゅっぱつ しんこう|しゃこ|ガチャが まわせるよ$/.test(text)) { done(false); return; }
     if (window.__voice.log) window.__voice.log.push(text);
     stopVoice();
     vEnd = done;
@@ -3027,6 +3038,8 @@ let view = 'home', cur = { line: null, idx: 0 };
 let activeWriter = null;
 const dropWriter = () => { if (activeWriter) { if (activeWriter.partner) activeWriter.partner.destroy(); activeWriter.destroy(); activeWriter = null; } };
 function go(v, title, music) {
+  // 第54版：しゃこ（じかんぎれ）の あいだは ガチャガチャ いがいに いかない（もどる・ホームなどは しゃこへ）
+  if (locked && v !== 'gacha') { if ($('#depot').hidden) showDepot(); return; }
   view = v;
   if (v === 'home') reloadIfIdle();
   // かいている・よんでいる とちゅう いがいは くぎり（ていしゃ・しゃこの たしかめ）
@@ -3187,10 +3200,14 @@ function showDepot() {
   locked = true; save();
   hush(); bgm(null); closeOverlay(); $('#sheet').hidden = true;
   const el = $('#depot');
+  const spin = canSpin();
   el.innerHTML = `${depotScene((cur.line && cur.line.color) || 'var(--mg)')}<h2>しゃこに かえりました</h2><p>きょうは ここまで。${reopenAt()}から また あそべるよ</p>
+    ${spin ? `<p>コインが たまって いるから、ガチャガチャ だけ まわせるよ</p><button class="btn big go" type="button" id="depotGacha">ガチャガチャを まわす</button>` : ''}
     <button class="linkbtn" type="button" id="depotParent">おうちの かたへ</button>`;
   el.hidden = false;
-  setTimeout(() => speak('しゃこに かえります。また あとでね'), 600);
+  setTimeout(() => { if (!el.hidden) voicePlay('しゃこに かえります。また あとでね').then(d => { if (d && spin && !el.hidden && el.querySelector('#depotGacha')) speak(st.coin >= GACHA_COST ? COIN_SAY[GACHA_COST][0] : GOLD_SAY[GOLD_COST][0]); }); }, 600);
+  // 第54版：ガチャガチャ だけは じかんぎれでも できる（locked の まま。じかんは かぞえない）
+  if (spin) el.querySelector('#depotGacha').addEventListener('click', () => { hush(); el.hidden = true; openGacha(); });
   el.querySelector('#depotParent').addEventListener('click', () => parentGate(() => {
     const b = sheet(`<h2>じかんを のばしますか？</h2>
       <p style="text-align:center">つづけて つかった じかん：${Math.round(useToday().ms / 60000)}分（${st.limit}分まで）。${reopenAt()}になると、のばさなくても また つかえます</p>
